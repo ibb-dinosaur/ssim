@@ -1,0 +1,26 @@
+# Lotka Volterra equations for predator (P) and prey (p) populations
+reactions:
+  # Prey reproduction
+  - ins: [p]
+    outs: [p, p]
+    rate: alpha
+  # Predator death
+  - ins: [P]
+    outs: []
+    rate: gamma
+  # Predation
+  - ins: [p, P]
+    outs: [P, P]
+    rate: beta
+initial:
+  p: 1500
+  P: 500
+conf:
+  vars:
+    alpha: 0.1
+    beta: 0.0002
+    gamma: 0.3
+  steps: 500000
+  repeats: 4        # repeats smear oscillations
+  seed: 3
+  title: "Lotka-Volterra predator-prey model"
