@@ -1,8 +1,12 @@
-use std::{fs::File, str::FromStr};
+mod mexpr;
+
+use std::{fs::File};
 use std::io::Write;
 use std::collections::HashMap;
 use rand::{RngExt, SeedableRng};
 use serde::{Deserialize};
+
+use crate::mexpr::MExpr;
 
 #[derive(Deserialize, Debug)]
 struct ProcDefinition {
@@ -54,13 +58,13 @@ struct ChemicalState {
 }
 
 fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) {
-    let mut context = meval::Context::new();
+    let mut context = HashMap::new();
     if let Some(vars) = proc.conf.get("vars") {
         if let Some(vars) = vars.as_mapping() {
             for (k, v) in vars {
                 let k = k.as_str().expect("vars key must be a string");
                 let v = v.as_f64().expect("vars value must be a number");
-                context.var(k, v);
+                context.insert(k.to_string(), v);   
             }
         }
     }
@@ -90,8 +94,8 @@ fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) 
         match &def.rate {
             Either::Left(x) => rx.rate = *x,
             Either::Right(s) => {
-                let expr = meval::Expr::from_str(&s).expect("invalid rate expression");
-                rx.rate = expr.eval_with_context(&context).expect("failed to evaluate rate expression");
+                let expr = MExpr::parse(&s).expect("invalid rate expression");
+                rx.rate = expr.eval(&context).expect("failed to evaluate rate expression");
             },
         }
         if let Some(rev_rate) = &def.rev_rate {
@@ -100,8 +104,8 @@ fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) 
             match rev_rate {
                 Either::Left(x) => rev_rx.rate = *x,
                 Either::Right(s) => {
-                    let expr = meval::Expr::from_str(&s).expect("invalid reverse rate expression");
-                    rev_rx.rate = expr.eval_with_context(&context).expect("failed to evaluate reverse rate expression");
+                    let expr = MExpr::parse(&s).expect("invalid reverse rate expression");
+                    rev_rx.rate = expr.eval(&context).expect("failed to evaluate reverse rate expression");
                 },
             }
             rev_rx.rev = reactions.len();
