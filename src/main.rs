@@ -1,7 +1,8 @@
 use std::{fs::File, str::FromStr};
 use std::io::Write;
 use std::collections::HashMap;
-use serde::{Serialize, Deserialize};
+use rand::{RngExt, SeedableRng};
+use serde::{Deserialize};
 
 #[derive(Deserialize, Debug)]
 struct ProcDefinition {
@@ -151,6 +152,7 @@ fn main() {
     let (proc, state) = parse_definitions(&p);
     let nsteps = p.conf.get("steps").expect("missing steps in conf").as_u64().unwrap();
     let nrepeats = p.conf.get("repeats").map(|x| x.as_u64().unwrap()).unwrap_or(1);
+let seed = p.conf.get("seed").map(|x| x.as_u64().unwrap());
     
     let pool = threadpool::Builder::new().build();
 
@@ -160,6 +162,10 @@ fn main() {
         pool.execute(move || {
             let mut record_file = File::create(format!("record_{}.csv", i)).unwrap();
             writeln!(record_file, "time,{}", proc.species.join(",")).unwrap();
+let mut rng: rand::rngs::SmallRng = match seed {
+                Some(seed) => rand::rngs::SmallRng::seed_from_u64(seed + i),
+                None => rand::make_rng(), // non-deterministic
+            };
 
             let t1 = std::time::SystemTime::now();
             gillespie_stochastic_sim_record(
@@ -168,7 +174,8 @@ fn main() {
                 nsteps,
                 &mut |_i, st, _, _| {
                     writeln!(record_file, "{},{}", st.time, st.counts.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")).unwrap();
-                }
+                },
+                &mut rng
             );
             let t2 = std::time::SystemTime::now();
             println!("Simulation took {} ms", t2.duration_since(t1).unwrap().as_millis());
@@ -238,7 +245,8 @@ fn gillespie_stochastic_sim_record<P: StochasticProcess>(
     proc: &P, 
     init: P::State,
     nsteps: u64,
-    recorder: &mut impl FnMut(u64, &P::State, usize, f64)) {
+    recorder: &mut impl FnMut(u64, &P::State, usize, f64),
+    rng: &mut impl rand::Rng) {
     let mut state = init;
     let mut propensities = vec![0.0f64; proc.rates_max_size()];
     let mut selected_step = usize::MAX;
@@ -269,7 +277,7 @@ fn gillespie_stochastic_sim_record<P: StochasticProcess>(
                 }
         }
 
-        (selected_step, dt) = gillespie_stochastic_step(&*propensities);
+        (selected_step, dt) = gillespie_stochastic_step(rng, &*propensities);
         if selected_step == usize::MAX {
             break;
         }
@@ -282,15 +290,15 @@ fn gillespie_stochastic_sim_record<P: StochasticProcess>(
     }
 }
 
-fn gillespie_stochastic_step(propensities: &[f64]) -> (usize, f64) {
+fn gillespie_stochastic_step(rng: &mut impl rand::Rng, propensities: &[f64]) -> (usize, f64) {
     let a0: f64 = propensities.iter().sum();
     if a0 == 0.0 {
         return (usize::MAX, 0.0)
     }
     //println!("[{}]", propensities.iter().map(|x| format!("{:.2e}", x)).collect::<Vec<_>>().join(", "));
-    let r1: f64 = rand::random_range(0.0..1.0f64);
+    let r1: f64 = rng.random_range(0.0..1.0f64);
     let tau = (1.0/a0) * (1.0/r1).ln();
-    let threshold: f64 = rand::random_range(0.0..1.0f64) * a0;
+    let threshold: f64 = rng.random_range(0.0..1.0f64) * a0;
     let mut cum = 0.0;
     let mut i = 0;
     while i < propensities.len() - 1 {
