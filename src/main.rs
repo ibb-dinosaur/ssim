@@ -104,8 +104,8 @@ fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) 
                     rev_rx.rate = expr.eval_with_context(&context).expect("failed to evaluate reverse rate expression");
                 },
             }
-            rev_rx.rev = reactions.len() + 1;
-            rx.rev = reactions.len();
+            rev_rx.rev = reactions.len();
+            rx.rev = reactions.len() + 1;
             reactions.push(rev_rx);
         } else {
             rx.rev = usize::MAX;
