@@ -147,7 +147,20 @@ fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) 
 }
 
 fn main() {
-    let yaml_file = std::env::args().nth(1).expect("first argument must be path to yaml file specifying the reaction");
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut do_plot = true;
+    if let Some(i) = args.iter().position(|s| s == "--no-plot") {
+        args.remove(i);
+        do_plot = false;
+    }
+    if args.len() == 0 {
+        println!("Usage: ssim <yaml_file>");
+        return;
+    } else if args.len() > 1 {
+        println!("Warning: ignoring extra arguments");
+    }
+    let yaml_file = &args[0];
+
     let mut f = std::fs::File::open(yaml_file).unwrap();
     let p: ProcDefinition = yaml_serde::from_reader(&mut f).unwrap();
     let (proc, state) = parse_definitions(&p);
@@ -188,11 +201,13 @@ fn main() {
     pool.join();
 
     // plot
-    std::process::Command::new("python3")
-        .arg("src/plot.py")
-        .args((0..nrepeats).into_iter().map(|i| format!("record_{}.csv", i)))
-        .status()
-        .unwrap();
+    if do_plot {
+        std::process::Command::new("python3")
+            .arg("src/plot.py")
+            .args((0..nrepeats).into_iter().map(|i| format!("record_{}.csv", i)))
+            .status()
+            .unwrap();
+    }
 }
 
 impl StochasticProcess for ChemicalProcess {
