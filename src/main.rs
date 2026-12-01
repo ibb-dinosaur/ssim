@@ -168,6 +168,7 @@ fn main() {
     let nrepeats = p.conf.get("repeats").map(|x| x.as_u64().unwrap()).unwrap_or(1);
     let seed = p.conf.get("seed").map(|x| x.as_u64().unwrap());
     let max_time = p.conf.get("max_time").map(|x| x.as_f64().unwrap());
+    let plot_title = p.conf.get("title").map(|x| x.as_str().unwrap().to_string());
     
     let pool = threadpool::Builder::new().build();
 
@@ -202,9 +203,12 @@ fn main() {
 
     // plot
     if do_plot {
-        std::process::Command::new("python3")
-            .arg("src/plot.py")
-            .args((0..nrepeats).into_iter().map(|i| format!("record_{}.csv", i)))
+        let mut proc = std::process::Command::new("python3");
+        proc.arg("src/plot.py");
+        if let Some(plot_title) = plot_title {
+            proc.arg(format!("title={}", plot_title));
+        }
+        proc.args((0..nrepeats).into_iter().map(|i| format!("record_{}.csv", i)))
             .status()
             .unwrap();
     }

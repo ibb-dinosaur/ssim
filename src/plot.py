@@ -13,7 +13,7 @@ def _adjust_time(datas):
 
 PLOT_N_POINTS = 600
 
-def plot_repeats(datas):
+def plot_repeats(datas, plot_title=None):
     time_units = _adjust_time(datas)
     species = datas[0].columns[1:]
     # Repeats may have different lengths; interpolate each onto a common grid
@@ -30,10 +30,16 @@ def plot_repeats(datas):
     plt.xlabel(f'Time ({time_units})')
     plt.ylabel('Particles')
     plt.legend()
+    if plot_title:
+        plt.title(plot_title)
     plt.show()
 
 if __name__ == "__main__":
     import sys
     files = sys.argv[1:]
+    plot_title=None
+    if files[0].startswith("title="):
+        plot_title = files[0][len("title="):]
+        files = files[1:]
     datas = [pd.read_csv(f) for f in files]
-    plot_repeats(datas)
+    plot_repeats(datas, plot_title=plot_title)

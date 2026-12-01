@@ -18,3 +18,4 @@ conf:
   steps: 200000
   repeats: 4
   seed: 42
+  title: "Michaelis-Menten kinetics"

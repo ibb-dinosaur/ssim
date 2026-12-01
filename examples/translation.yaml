@@ -31,3 +31,4 @@ conf:
   max_time: 1200 # 20 mins
   repeats: 8
   seed: 7
+  title: "Two-stage model of gene expression"
