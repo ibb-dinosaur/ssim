@@ -154,6 +154,7 @@ fn main() {
     let nsteps = p.conf.get("steps").expect("missing steps in conf").as_u64().unwrap();
     let nrepeats = p.conf.get("repeats").map(|x| x.as_u64().unwrap()).unwrap_or(1);
     let seed = p.conf.get("seed").map(|x| x.as_u64().unwrap());
+    let max_time = p.conf.get("max_time").map(|x| x.as_f64().unwrap());
     
     let pool = threadpool::Builder::new().build();
 
@@ -173,6 +174,7 @@ fn main() {
                 proc,
                 state,
                 nsteps,
+                max_time,
                 &mut |_i, st, _, _| {
                     writeln!(record_file, "{},{}", st.time, st.counts.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")).unwrap();
                 },
@@ -229,6 +231,10 @@ impl StochasticProcess for ChemicalProcess {
     fn are_steps_reverse(&self, step1: usize, step2: usize) -> bool {
         self.reactions[step1].rev == step2
     }
+
+    fn time(&self, state: &Self::State) -> f64 {
+        state.time
+    }
 }
 
 trait StochasticProcess {
@@ -238,14 +244,16 @@ trait StochasticProcess {
     fn are_steps_reverse(&self, step1: usize, step2: usize) -> bool;
     fn calc_propensities(&self, state: &Self::State, propensities: &mut [f64]);
     fn step_state(&self, state: &mut Self::State, chosen_step: usize, dt: f64);
+    fn time(&self, state: &Self::State) -> f64;
 }
 
-const USE_SKIPPING: bool = false;
+const USE_SKIPPING: bool = true;
 
 fn gillespie_stochastic_sim_record<P: StochasticProcess>(
     proc: &P, 
     init: P::State,
     nsteps: u64,
+    max_time: Option<f64>,
     recorder: &mut impl FnMut(u64, &P::State, usize, f64),
     rng: &mut impl rand::Rng) {
     let mut state = init;
@@ -283,6 +291,9 @@ fn gillespie_stochastic_sim_record<P: StochasticProcess>(
             break;
         }
         proc.step_state(&mut state, selected_step, dt);
+        if let Some(max_time) = max_time && proc.time(&state) > max_time {
+            break;
+        }
 
         if USE_SKIPPING {
             step_history[step_history_idx] = selected_step;

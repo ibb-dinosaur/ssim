@@ -27,6 +27,7 @@ conf:
     k_mdeg: 0.02   # mRNA half-life ~ 35 s
     k_tl: 0.5      # proteins produced per second per mRNA
     k_pdeg: 0.005  # protein half-life ~ 139 s
-  steps: 20000
+  steps: 100000
+  max_time: 1200 # 20 mins
   repeats: 8
   seed: 7
