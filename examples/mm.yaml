@@ -1,0 +1,20 @@
+# Michaelis-Menten kinetics: E + S <-> ES -> E + P
+reactions:
+  - ins: [E, S]
+    outs: [ES]
+    rate: k_on
+    rev-rate: k_off
+  - ins: [ES]
+    outs: [E, P]
+    rate: kcat
+initial:
+  E: 50
+  S: 350
+conf:
+  vars:
+    k_on: 0.01
+    k_off: 0.5
+    kcat: 1.0
+  steps: 200000
+  repeats: 4
+  seed: 42

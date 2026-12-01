@@ -1,0 +1,32 @@
+# Two-stage model of gene expression (transcription -> translation).
+# Gene -> Gene + mRNA (transcription), mRNA -> {} (RNA degradation),
+# mRNA -> mRNA + Prot (translation), Prot -> {} (protein degradation).
+# Gene is a catalyst and is not consumed; mRNA and Prot degrade to nothing.
+reactions:
+  - ins: [Gene]
+    outs: [Gene, mRNA]
+    rate: k_tx
+  - ins: [mRNA]
+    outs: []
+    rate: k_mdeg
+  - ins: [mRNA]
+    outs: [mRNA, Prot]
+    rate: k_tl
+  - ins: [Prot]
+    outs: []
+    rate: k_pdeg
+
+initial:
+  Gene: 1
+  mRNA: 0
+  Prot: 0
+
+conf:
+  vars:
+    k_tx: 0.1      # mRNA produced per second per gene
+    k_mdeg: 0.02   # mRNA half-life ~ 35 s
+    k_tl: 0.5      # proteins produced per second per mRNA
+    k_pdeg: 0.005  # protein half-life ~ 139 s
+  steps: 20000
+  repeats: 8
+  seed: 7
