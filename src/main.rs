@@ -176,6 +176,13 @@ fn main() {
         });
     }
     pool.join();
+
+    // plot
+    std::process::Command::new("python3")
+        .arg("src/plot.py")
+        .args((0..nrepeats).into_iter().map(|i| format!("record_{}.csv", i)))
+        .status()
+        .unwrap();
 }
 
 impl StochasticProcess for ChemicalProcess {
