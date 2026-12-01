@@ -147,12 +147,13 @@ fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) 
 }
 
 fn main() {
-    let mut f = std::fs::File::open("process3.yaml").unwrap();
+    let yaml_file = std::env::args().nth(1).expect("first argument must be path to yaml file specifying the reaction");
+    let mut f = std::fs::File::open(yaml_file).unwrap();
     let p: ProcDefinition = yaml_serde::from_reader(&mut f).unwrap();
     let (proc, state) = parse_definitions(&p);
     let nsteps = p.conf.get("steps").expect("missing steps in conf").as_u64().unwrap();
     let nrepeats = p.conf.get("repeats").map(|x| x.as_u64().unwrap()).unwrap_or(1);
-let seed = p.conf.get("seed").map(|x| x.as_u64().unwrap());
+    let seed = p.conf.get("seed").map(|x| x.as_u64().unwrap());
     
     let pool = threadpool::Builder::new().build();
 
@@ -162,7 +163,7 @@ let seed = p.conf.get("seed").map(|x| x.as_u64().unwrap());
         pool.execute(move || {
             let mut record_file = File::create(format!("record_{}.csv", i)).unwrap();
             writeln!(record_file, "time,{}", proc.species.join(",")).unwrap();
-let mut rng: rand::rngs::SmallRng = match seed {
+            let mut rng: rand::rngs::SmallRng = match seed {
                 Some(seed) => rand::rngs::SmallRng::seed_from_u64(seed + i),
                 None => rand::make_rng(), // non-deterministic
             };
