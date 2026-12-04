@@ -13,14 +13,14 @@ reactions:
     outs: [P, P]
     rate: beta
 initial:
-  p: 1500
-  P: 500
+  p: 1650
+  P: 450
 conf:
   vars:
     alpha: 0.1
     beta: 0.0002
     gamma: 0.3
-  steps: 500000
-  repeats: 4        # repeats smear oscillations
+  steps: 100000
+  repeats: 1        # repeats smear oscillations
   seed: 3
   title: "Lotka-Volterra predator-prey model"

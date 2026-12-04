@@ -1,4 +1,6 @@
 mod mexpr;
+#[cfg(feature = "continuous")]
+mod continuous;
 
 use std::{fs::File};
 use std::io::Write;
@@ -25,7 +27,9 @@ enum Either<L, R> {
 
 #[derive(Deserialize, Debug)]
 struct RxDefinition {
+    #[serde(alias = "in")]
     ins: Vec<Either<String, (u64, String)>>,
+    #[serde(alias = "out")]
     outs: Vec<Either<String, (u64, String)>>,
     rate: Either<f64, String>,
     #[serde(alias = "rev-rate")]
@@ -49,6 +53,7 @@ struct ChemicalProcess {
     // species[i] = name of species i
     species: Vec<String>,
     reactions: Vec<Reaction>,
+    initial: Vec<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -57,7 +62,7 @@ struct ChemicalState {
     counts: Vec<u64>,
 }
 
-fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) {
+fn parse_definitions(proc: &ProcDefinition) -> ChemicalProcess {
     let mut context = HashMap::new();
     if let Some(vars) = proc.conf.get("vars") {
         if let Some(vars) = vars.as_mapping() {
@@ -147,15 +152,20 @@ fn parse_definitions(proc: &ProcDefinition) -> (ChemicalProcess, ChemicalState) 
     species.sort_by_key(|x| x.1);
     let species = species.into_iter().map(|x| x.0).collect::<Vec<_>>();
 
-    (ChemicalProcess { species, reactions }, ChemicalState { time: 0.0, counts: init_state })
+    ChemicalProcess { species, reactions, initial: init_state }
 }
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut do_plot = true;
+    let mut do_cont = false;
     if let Some(i) = args.iter().position(|s| s == "--no-plot") {
         args.remove(i);
         do_plot = false;
+    }
+    if let Some(i) = args.iter().position(|s| s == "--cont") {
+        args.remove(i);
+        do_cont = true;
     }
     if args.len() == 0 {
         println!("Usage: ssim <yaml_file>");
@@ -167,18 +177,19 @@ fn main() {
 
     let mut f = std::fs::File::open(yaml_file).unwrap();
     let p: ProcDefinition = yaml_serde::from_reader(&mut f).unwrap();
-    let (proc, state) = parse_definitions(&p);
+    let proc = parse_definitions(&p);
     let nsteps = p.conf.get("steps").expect("missing steps in conf").as_u64().unwrap();
     let nrepeats = p.conf.get("repeats").map(|x| x.as_u64().unwrap()).unwrap_or(1);
     let seed = p.conf.get("seed").map(|x| x.as_u64().unwrap());
     let max_time = p.conf.get("max_time").map(|x| x.as_f64().unwrap());
     let plot_title = p.conf.get("title").map(|x| x.as_str().unwrap().to_string());
-    
+
     let pool = threadpool::Builder::new().build();
 
     let proc: &'static ChemicalProcess = &*Box::leak(Box::new(proc));
+    let (end_time_tx, end_time_rx) = std::sync::mpsc::channel();
     for i in 0..nrepeats {
-        let state = state.clone();
+        let end_time_tx = end_time_tx.clone();
         pool.execute(move || {
             let mut record_file = File::create(format!("record_{}.csv", i)).unwrap();
             writeln!(record_file, "time,{}", proc.species.join(",")).unwrap();
@@ -188,9 +199,8 @@ fn main() {
             };
 
             let t1 = std::time::SystemTime::now();
-            gillespie_stochastic_sim_record(
+            let end_time = gillespie_stochastic_sim_record(
                 proc,
-                state,
                 nsteps,
                 max_time,
                 &mut |_i, st, _, _| {
@@ -200,10 +210,28 @@ fn main() {
             );
             let t2 = std::time::SystemTime::now();
             println!("Simulation took {} ms", t2.duration_since(t1).unwrap().as_millis());
-
+            
+            end_time_tx.send(end_time).unwrap();
         });
     }
     pool.join();
+
+    #[cfg(feature = "continuous")]
+    if do_cont {
+        let mut f = std::fs::File::create("record_cont.csv").unwrap();
+        let mut max_end_time = 0.0;
+        while let Ok(x) = end_time_rx.recv_timeout(std::time::Duration::ZERO) {
+            if x > max_end_time { max_end_time = x; }
+        }
+        let ok = continuous::eval_continuous(&proc, max_end_time, &mut f).unwrap();
+        if !ok { do_cont = false; }
+    }
+
+    #[cfg(not(feature = "continuous"))]
+    if do_cont {
+        eprintln!("Enable the `continuous` feature");
+        do_cont = false;
+    }
 
     // plot
     if do_plot {
@@ -212,6 +240,7 @@ fn main() {
         if let Some(plot_title) = plot_title {
             proc.arg(format!("title={}", plot_title));
         }
+        if do_cont { proc.arg("cont=record_cont.csv"); }
         proc.args((0..nrepeats).into_iter().map(|i| format!("record_{}.csv", i)))
             .status()
             .unwrap();
@@ -258,6 +287,10 @@ impl StochasticProcess for ChemicalProcess {
     fn time(&self, state: &Self::State) -> f64 {
         state.time
     }
+
+    fn initial(&self) -> Self::State {
+        ChemicalState { time: 0.0, counts: self.initial.clone() }
+    }
 }
 
 trait StochasticProcess {
@@ -268,18 +301,18 @@ trait StochasticProcess {
     fn calc_propensities(&self, state: &Self::State, propensities: &mut [f64]);
     fn step_state(&self, state: &mut Self::State, chosen_step: usize, dt: f64);
     fn time(&self, state: &Self::State) -> f64;
+    fn initial(&self) -> Self::State;
 }
 
 const USE_SKIPPING: bool = true;
 
 fn gillespie_stochastic_sim_record<P: StochasticProcess>(
-    proc: &P, 
-    init: P::State,
+    proc: &P,
     nsteps: u64,
     max_time: Option<f64>,
     recorder: &mut impl FnMut(u64, &P::State, usize, f64),
-    rng: &mut impl rand::Rng) {
-    let mut state = init;
+    rng: &mut impl rand::Rng) -> f64 {
+    let mut state = proc.initial();
     let mut propensities = vec![0.0f64; proc.rates_max_size()];
     let mut selected_step = usize::MAX;
     let mut dt = 0.0;
@@ -323,6 +356,8 @@ fn gillespie_stochastic_sim_record<P: StochasticProcess>(
             step_history_idx = (step_history_idx + 1) % 4;
         }
     }
+    recorder(nsteps, &state, selected_step, dt);
+    proc.time(&state)
 }
 
 fn gillespie_stochastic_step(rng: &mut impl rand::Rng, propensities: &[f64]) -> (usize, f64) {
