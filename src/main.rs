@@ -64,13 +64,12 @@ struct ChemicalState {
 
 fn parse_definitions(proc: &ProcDefinition) -> ChemicalProcess {
     let mut context = HashMap::new();
-    if let Some(vars) = proc.conf.get("vars") {
-        if let Some(vars) = vars.as_mapping() {
-            for (k, v) in vars {
-                let k = k.as_str().expect("vars key must be a string");
-                let v = v.as_f64().expect("vars value must be a number");
-                context.insert(k.to_string(), v);   
-            }
+    if let Some(vars) = proc.conf.get("vars") &&
+       let Some(vars) = vars.as_mapping() {
+        for (k, v) in vars {
+            let k = k.as_str().expect("vars key must be a string");
+            let v = v.as_f64().expect("vars value must be a number");
+            context.insert(k.to_string(), v);   
         }
     }
 
@@ -99,7 +98,7 @@ fn parse_definitions(proc: &ProcDefinition) -> ChemicalProcess {
         match &def.rate {
             Either::Left(x) => rx.rate = *x,
             Either::Right(s) => {
-                let expr = MExpr::parse(&s).expect("invalid rate expression");
+                let expr = MExpr::parse(s).expect("invalid rate expression");
                 rx.rate = expr.eval(&context).expect("failed to evaluate rate expression");
             },
         }
@@ -109,7 +108,7 @@ fn parse_definitions(proc: &ProcDefinition) -> ChemicalProcess {
             match rev_rate {
                 Either::Left(x) => rev_rx.rate = *x,
                 Either::Right(s) => {
-                    let expr = MExpr::parse(&s).expect("invalid reverse rate expression");
+                    let expr = MExpr::parse(s).expect("invalid reverse rate expression");
                     rev_rx.rate = expr.eval(&context).expect("failed to evaluate reverse rate expression");
                 },
             }
@@ -167,7 +166,7 @@ fn main() {
         args.remove(i);
         do_cont = true;
     }
-    if args.len() == 0 {
+    if args.is_empty() {
         println!("Usage: ssim <yaml_file>");
         return;
     } else if args.len() > 1 {
@@ -223,7 +222,7 @@ fn main() {
         while let Ok(x) = end_time_rx.recv_timeout(std::time::Duration::ZERO) {
             if x > max_end_time { max_end_time = x; }
         }
-        let ok = continuous::eval_continuous(&proc, max_end_time, &mut f).unwrap();
+        let ok = continuous::eval_continuous(proc, max_end_time, &mut f).unwrap();
         if !ok { do_cont = false; }
     }
 
@@ -273,15 +272,11 @@ impl StochasticProcess for ChemicalProcess {
         state.time += dt;
         let rx = &self.reactions[chosen_step];
         for (stoich, sp) in &rx.reactants {
-            state.counts[*sp] = state.counts[*sp].saturating_sub(*stoich as u64);
+            state.counts[*sp] = state.counts[*sp].saturating_sub(*stoich);
         }
         for (stoich, sp) in &rx.products {
-            state.counts[*sp] = state.counts[*sp].saturating_add(*stoich as u64);
+            state.counts[*sp] = state.counts[*sp].saturating_add(*stoich);
         }
-    }
-    
-    fn are_steps_reverse(&self, step1: usize, step2: usize) -> bool {
-        self.reactions[step1].rev == step2
     }
 
     fn time(&self, state: &Self::State) -> f64 {
@@ -297,14 +292,11 @@ trait StochasticProcess {
     type State;
     
     fn rates_max_size(&self) -> usize;
-    fn are_steps_reverse(&self, step1: usize, step2: usize) -> bool;
     fn calc_propensities(&self, state: &Self::State, propensities: &mut [f64]);
     fn step_state(&self, state: &mut Self::State, chosen_step: usize, dt: f64);
     fn time(&self, state: &Self::State) -> f64;
     fn initial(&self) -> Self::State;
 }
-
-const USE_SKIPPING: bool = true;
 
 fn gillespie_stochastic_sim_record<P: StochasticProcess>(
     proc: &P,
@@ -316,8 +308,6 @@ fn gillespie_stochastic_sim_record<P: StochasticProcess>(
     let mut propensities = vec![0.0f64; proc.rates_max_size()];
     let mut selected_step = usize::MAX;
     let mut dt = 0.0;
-    let mut step_history = [usize::MAX; 4];
-    let mut step_history_idx = 0;
 
     for i in 0..nsteps {
         //println!("{:?}", step_history);
@@ -325,35 +315,13 @@ fn gillespie_stochastic_sim_record<P: StochasticProcess>(
 
         proc.calc_propensities(&state, &mut propensities);
 
-        if USE_SKIPPING {
-            let i0 = step_history_idx;
-            let i1 = (step_history_idx + 1) % 4;
-            let i2 = (step_history_idx + 2) % 4;
-            let i3 = (step_history_idx + 3) % 4;
-            if step_history[i3] == step_history[i1] &&
-                step_history[i2] == step_history[i0] &&
-                step_history[i3] != step_history[i2] &&
-                proc.are_steps_reverse(step_history[i3], step_history[i2]) {
-                    // verify this is actually a hot path
-                    if (propensities[step_history[i3]] + propensities[step_history[i2]]) / propensities.iter().sum::<f64>() > 0.5 {
-                        propensities[step_history[i3]] = 0.0;
-                        propensities[step_history[i2]] = 0.0;
-                    }
-                }
-        }
-
-        (selected_step, dt) = gillespie_stochastic_step(rng, &*propensities);
+        (selected_step, dt) = gillespie_stochastic_step(rng, &propensities);
         if selected_step == usize::MAX {
             break;
         }
         proc.step_state(&mut state, selected_step, dt);
         if let Some(max_time) = max_time && proc.time(&state) > max_time {
             break;
-        }
-
-        if USE_SKIPPING {
-            step_history[step_history_idx] = selected_step;
-            step_history_idx = (step_history_idx + 1) % 4;
         }
     }
     recorder(nsteps, &state, selected_step, dt);
