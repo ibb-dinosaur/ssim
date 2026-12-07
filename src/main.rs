@@ -62,6 +62,14 @@ struct ChemicalState {
     counts: Vec<u64>,
 }
 
+/// Adds `n` of species `sp` to a reactant/product list and deduplicates ([A, A] = [[2, A]])
+fn add_stoich(list: &mut Vec<(u64, usize)>, n: u64, sp: usize) {
+    match list.iter_mut().find(|x| x.1 == sp) {
+        Some(x) => x.0 += n,
+        None => list.push((n, sp)),
+    }
+}
+
 fn parse_definitions(proc: &ProcDefinition) -> ChemicalProcess {
     let mut context = HashMap::new();
     if let Some(vars) = proc.conf.get("vars") &&
@@ -84,16 +92,18 @@ fn parse_definitions(proc: &ProcDefinition) -> ChemicalProcess {
     for def in &proc.reactions {
         let mut rx = Reaction::default();
         for x in &def.ins {
-            rx.reactants.push(match x {
+            let (n, sp) = match x {
                 Either::Left(x) => (1, species(x)),
                 Either::Right(x) => (x.0, species(&x.1)),
-            });
+            };
+            add_stoich(&mut rx.reactants, n, sp);
         }
         for x in &def.outs {
-            rx.products.push(match x {
+            let (n, sp) = match x {
                 Either::Left(x) => (1, species(x)),
                 Either::Right(x) => (x.0, species(&x.1)),
-            });
+            };
+            add_stoich(&mut rx.products, n, sp);
         }
         match &def.rate {
             Either::Left(x) => rx.rate = *x,
