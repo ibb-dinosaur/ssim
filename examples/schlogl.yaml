@@ -1,0 +1,40 @@
+# Schloegl model: the classic bistable chemical reaction network
+# F. Schloegl, Z. Physik 253, 147 (1972); parameters as in
+# Gillespie's tau-leaping papers (e.g. Cao, Gillespie & Petzold 2004).
+#
+#   B1 + 2X <-> 3X      (autocatalytic, cubic nonlinearity)
+#   B2      <-> X
+#
+# The buffer species B1, B2 are held constant (N1 = 1e5, N2 = 2e5), so
+# their counts are folded into the rate constants. The deterministic
+# system has two stable states (X ~ 85 and X ~ 565) separated by an
+# unstable one (X ~ 250). Starting at X = 250, intrinsic noise decides
+# which state each run falls into; noise can also cause rare switching.
+# Because the repeats split between two states, the plotted mean +- std
+# is wide - plot single runs (repeats: 1, different seeds) to see each.
+reactions:
+  - ins: [[2, X]]
+    outs: [[3, X]]
+    rate: c1 * N1
+    rev-rate: c2
+  - ins: []
+    outs: [X]
+    rate: c3 * N2
+    rev-rate: c4
+
+initial:
+  X: 250
+
+conf:
+  vars:
+    c1: 3.0e-7
+    c2: 1.0e-4
+    c3: 1.0e-3
+    c4: 3.5
+    N1: 100000
+    N2: 200000
+  steps: 1000000
+  max_time: 10
+  repeats: 1
+  seed: 8
+  title: "Schloegl model (bistable)"

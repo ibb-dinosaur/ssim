@@ -1,0 +1,57 @@
+# STIFF process: enzymatic substrate conversion with fast binding equilibrium.
+#
+# Motif: E + S <-> ES -> E + P, plus slow substrate influx and product removal.
+# The E+S <-> ES pair equilibrates on a ~1 ms timescale while the product pool
+# turns over on a ~20 s timescale — a stiffness ratio of ~10^4-10^5. In a plain
+# SSA the overwhelming majority of events are futile S <-> ES binding flips
+# (~1200/s) while the product dynamics the modeler cares about advance ~55/s.
+# This is the canonical case where explicit SSA wastes its step budget and
+# quasi-steady-state / slow-scale methods (tau-leaping with QSSA, HIDA,
+# nested SSA) pay off.
+#
+# Rate constants below are per-particle propensities, converted from realistic
+# biochemical values for a cell-like volume V = 1 fL (N_A * V ~= 6.0e8):
+#   k_on:  1e6 M^-1 s^-1 (diffusion-limited) -> 1e6 / 6.0e8 ~= 1.67e-3 /count/s
+#   k_off: 100 s^-1          (Kd = k_off/k_on = 0.1 uM)
+#   kcat:  10 s^-1           (turnover number)
+# Populations from physiological concentrations in 1 fL:
+#   [E] = 0.1 uM -> 60 enzymes; [S] = 10 uM -> 6000 substrate molecules.
+#
+# NOTE: parameters are design targets from literature-scale constants, NOT
+# yet verified by a run.
+reactions:
+  # Substrate influx from upstream metabolism (slow, zeroth order)
+  - ins: []
+    outs: [S]
+    rate: k_in
+  # Enzyme-substrate binding (fast) with fast unbinding (reverse)
+  - ins: [E, S]
+    outs: [ES]
+    rate: k_on_pp
+    rev-rate: k_off
+  # Catalysis (moderate) — enzyme is released with product
+  - ins: [ES]
+    outs: [E, P]
+    rate: kcat
+  # Product removal (very slow, first order)
+  - ins: [P]
+    outs: []
+    rate: k_pdeg
+
+initial:
+  S: 6000
+  E: 60
+  ES: 0
+  P: 0
+
+conf:
+  vars:
+    k_in: 50       # substrate supply /s
+    k_on_pp: 0.00167  # binding, per substrate-enzyme pair /s
+    k_off: 100     # unbinding /s
+    kcat: 10       # catalysis /s
+    k_pdeg: 0.05   # product removal /s (half-life ~ 14 s)
+  steps: 200000
+  max_time: 63
+  repeats: 1
+  seed: 42

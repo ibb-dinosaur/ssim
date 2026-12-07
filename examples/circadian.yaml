@@ -1,0 +1,94 @@
+# Vilar-Kueh-Barkai-Leibler circadian oscillator
+# J. M. G. Vilar et al., "Mechanisms of noise-resistance in genetic
+# oscillators", PNAS 99, 5988 (2002).
+#
+# An activator A boosts transcription of its own gene (D_A) and of a
+# repressor gene (D_R). The repressor R sequesters A into an inactive
+# complex C. Positive feedback + delayed negative feedback gives ~24 h
+# oscillations that persist even when molecule numbers are small.
+# Gene states: D_A / D_R free, D_Ab / D_Rb with A bound.
+# Time unit: hours. Parameters are those of the original paper.
+reactions:
+  # A binding to promoters
+  - ins: [A, D_A]
+    outs: [D_Ab]
+    rate: gamma_A
+    rev-rate: theta_A
+  - ins: [A, D_R]
+    outs: [D_Rb]
+    rate: gamma_R
+    rev-rate: theta_R
+  # Transcription (basal and activated)
+  - ins: [D_A]
+    outs: [D_A, M_A]
+    rate: alpha_A
+  - ins: [D_Ab]
+    outs: [D_Ab, M_A]
+    rate: alpha_A_act
+  - ins: [D_R]
+    outs: [D_R, M_R]
+    rate: alpha_R
+  - ins: [D_Rb]
+    outs: [D_Rb, M_R]
+    rate: alpha_R_act
+  # Translation
+  - ins: [M_A]
+    outs: [M_A, A]
+    rate: beta_A
+  - ins: [M_R]
+    outs: [M_R, R]
+    rate: beta_R
+  # Sequestration of A by R, and complex decay (A degrades, R is released)
+  - ins: [A, R]
+    outs: [C]
+    rate: gamma_C
+  - ins: [C]
+    outs: [R]
+    rate: delta_A
+  # Degradation
+  - ins: [M_A]
+    outs: []
+    rate: delta_MA
+  - ins: [M_R]
+    outs: []
+    rate: delta_MR
+  - ins: [A]
+    outs: []
+    rate: delta_A
+  - ins: [R]
+    outs: []
+    rate: delta_R
+
+initial:
+  D_A: 1
+  D_R: 1
+  D_Ab: 0
+  D_Rb: 0
+  M_A: 0
+  M_R: 0
+  A: 0
+  R: 0
+  C: 0
+
+conf:
+  vars:
+    alpha_A: 50
+    alpha_A_act: 500
+    alpha_R: 0.01
+    alpha_R_act: 50
+    beta_A: 50
+    beta_R: 5
+    delta_MA: 10
+    delta_MR: 0.5
+    delta_A: 1
+    delta_R: 0.2
+    gamma_A: 1
+    gamma_R: 1
+    gamma_C: 2
+    theta_A: 50
+    theta_R: 100
+  steps: 5000000
+  max_time: 200     # hours, ~8 periods
+  repeats: 1        # repeats dephase and average the oscillation away
+  seed: 11
+  title: "Vilar circadian oscillator"
