@@ -200,7 +200,7 @@ fn main() {
     for i in 0..nrepeats {
         let end_time_tx = end_time_tx.clone();
         pool.execute(move || {
-            let mut record_file = File::create(format!("record_{}.csv", i)).unwrap();
+            let mut record_file = std::io::BufWriter::new(File::create(format!("record_{}.csv", i)).unwrap());
             writeln!(record_file, "time,{}", proc.species.join(",")).unwrap();
             let mut rng: rand::rngs::SmallRng = match seed {
                 Some(seed) => rand::rngs::SmallRng::seed_from_u64(seed + i),
@@ -219,7 +219,7 @@ fn main() {
             );
             let t2 = std::time::SystemTime::now();
             println!("Simulation took {} ms", t2.duration_since(t1).unwrap().as_millis());
-            
+            record_file.flush().unwrap();
             end_time_tx.send(end_time).unwrap();
         });
     }
