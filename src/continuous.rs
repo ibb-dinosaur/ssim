@@ -1,14 +1,15 @@
 use std::io::Write;
 
-use diffsol::{NalgebraLU, NalgebraMat, OdeSolverMethod};
+use diffsol::{NalgebraLU, NalgebraMat, OdeSolverMethod, OdeSolverStopReason};
 
 use crate::ChemicalProcess;
 
+#[derive(Debug)]
 struct ChemicalProcessOde {
     diffs: Vec<Vec<Term>>,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct Term {
     k: f64,
     /// (species_number, power = stoichio coeff)
@@ -91,7 +92,10 @@ pub fn eval_continuous(proc: &ChemicalProcess, end_time: f64, outf: &mut impl Wr
     solver.config_mut().maximum_number_timesteps = 20_000;
     let time_steps: Vec<f64> = (0..=200).map(|x| x as f64 * end_time / 200.0).collect();
     match solver.solve_dense(&time_steps) {
-        Ok((res, _)) => {
+        Ok((res, stopreason)) => {
+            if stopreason == OdeSolverStopReason::InternalTimestep {
+                eprintln!("Continous solver finished early (max number of timestamps reached).");
+            }
             writeln!(outf, "time,{}", proc.species.join(","))?;
             for i in 0..=200 {
                 write!(outf, "{}", time_steps[i])?;
