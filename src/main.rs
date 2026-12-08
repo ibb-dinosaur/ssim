@@ -31,9 +31,20 @@ struct Conf {
     plot_title: Option<String>,
     #[serde(default)]
     particles: Option<u64>,
+    #[serde(default)]
+    record: Option<RecordConf>,
 }
 
 fn one() -> u64 { 1 }
+
+/// `record: {step: n}` or `record: {time: t}` (alias `period`)
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct RecordConf {
+    step: Option<u64>,
+    #[serde(alias = "period")]
+    time: Option<f64>,
+}
 
 #[derive(Deserialize, Debug)]
 #[serde(untagged)]
@@ -148,6 +159,15 @@ fn main() {
         eprintln!("At least one of conf.steps and conf.max_time must be specified");
         return;
     }
+    let record_criteria = match p.conf.record {
+        None => RecordCriteria::EveryStep(1),
+        Some(RecordConf { step: Some(n), time: None }) => RecordCriteria::EveryStep(n),
+        Some(RecordConf { step: None, time: Some(t) }) => RecordCriteria::Period(t),
+        Some(_) => {
+            eprintln!("conf.record must have exactly one of `step` or `time`, e.g. `record: {{time: 0.5}}`");
+            return;
+        }
+    };
     
     let pool = threadpool::Builder::new().build();
 
@@ -157,7 +177,7 @@ fn main() {
         let end_time_tx = end_time_tx.clone();
         pool.execute(move || {
             let record_file = File::create(format!("record_{}.csv", i)).unwrap();
-            let recorder = ChemicalProcessCsvRecorder::new(record_file);
+            let recorder = ChemicalProcessCsvRecorder::new(record_file, record_criteria);
             let rng: rand::rngs::SmallRng = match p.conf.seed {
                 Some(seed) => rand::rngs::SmallRng::seed_from_u64(seed + i),
                 None => rand::make_rng(), // non-deterministic

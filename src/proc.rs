@@ -156,6 +156,8 @@ impl ChemicalProcessBuilder {
         let mut species = self.species_set.into_iter().collect::<Vec<_>>();
         species.sort_by_key(|x| x.1);
         let species = species.into_iter().map(|x| x.0).collect::<Vec<_>>();
+        // species without an initial value start at 0
+        self.initial_counts.resize(species.len(), InitCount::Abs(0));
         // handle concentrations
         let mut total_relative = 0.0;
         let mut total_abs = 0;
@@ -182,13 +184,37 @@ impl ChemicalProcessBuilder {
     }
 }
 
+/// Defines when to record data
+#[derive(Clone, Copy, PartialEq)]
+pub enum RecordCriteria {
+    /// Record every `n` steps taken.
+    EveryStep(u64),
+    /// Record with a time period `t`
+    Period(f64),
+}
+
 pub struct ChemicalProcessCsvRecorder<W: std::io::Write> {
     file: std::io::BufWriter<W>,
+    crit: RecordCriteria,
+    // used if recording by time period: index of the next grid point to write (at time `next_k * period`)
+    next_k: u64,
 }
 
 impl<W: std::io::Write> ChemicalProcessCsvRecorder<W> {
-    pub fn new(output: W) -> Self {
-        Self { file: std::io::BufWriter::new(output) }
+    /// Panics if `crit` is `Period(p)` with `p` not a positive finite number.
+    pub fn new(output: W, mut crit: RecordCriteria) -> Self {
+        if crit == RecordCriteria::EveryStep(0) {
+            crit = RecordCriteria::EveryStep(1);
+        }
+        Self { file: std::io::BufWriter::new(output), crit, next_k: 0 }
+    }
+
+    fn write_line(&mut self, time: f64, state: &ChemicalState) -> std::io::Result<()> {
+        write!(self.file, "{}", time)?;
+        for sp in &state.counts {
+            write!(self.file, ",{}", sp)?;
+        }
+        writeln!(self.file)
     }
 }
 
@@ -197,12 +223,24 @@ impl<W: std::io::Write> Recorder<ChemicalProcess> for ChemicalProcessCsvRecorder
         writeln!(self.file, "time,{}", proc.species.join(","))
     }
 
-    fn record_step(&mut self, _step_n: u64, time: f64, state: &ChemicalState, _selected_event: usize, _dt: f64, _propensities: &[f64]) -> std::io::Result<()> {
-        write!(self.file, "{}", time)?;
-        for sp in &state.counts {
-            write!(self.file, ",{}", sp)?;
+    fn record_step(&mut self, step_n: u64, time: f64, state: &ChemicalState, _selected_event: usize, dt: f64, _propensities: &[f64]) -> std::io::Result<()> {
+        match self.crit {
+            RecordCriteria::EveryStep(n) => {
+                if step_n % n == 0 {
+                    self.write_line(time, state)?;
+                }
+            }
+            RecordCriteria::Period(p) => {
+                // `state` holds on [time, time + dt): write every grid point in that interval
+                loop {
+                    let t = self.next_k as f64 * p;
+                    if t >= time + dt { break; }
+                    self.write_line(t, state)?;
+                    self.next_k += 1;
+                }
+            }
         }
-        writeln!(self.file)
+        Ok(())
     }
     
     fn end_record(&mut self, _n_steps: u64, time_reached: f64, end_state: &<ChemicalProcess as StochasticProcess>::State) -> std::io::Result<()> {
@@ -210,6 +248,7 @@ impl<W: std::io::Write> Recorder<ChemicalProcess> for ChemicalProcessCsvRecorder
         for sp in &end_state.counts {
             write!(self.file, ",{}", sp)?;
         }
+        writeln!(self.file)?;
         self.file.flush()
     }
 }
